@@ -11,6 +11,12 @@ Imprint gives AI coding assistants a persistent memory that survives across ever
 > gateway (Bad Theory Labs' OpenAI-compatible, cost-optimizing router) as the primary provider, with
 > Groq → Cerebras → Gemini kept only as resilience fallback. Set `BTL_API_KEY` and it flows through the
 > runtime on every call. See [`.env.example`](.env.example).
+>
+> **📊 Live runtime panel at [`/runtime`](app/runtime/page.tsx).** A dashboard reads the BTL gateway's own
+> usage ledger and shows, in real time, what the runtime routed, cached, deduped, and cost for every call
+> Imprint made — requests routed, tokens processed, cache-hit rate, smart-routing (`btl-2 → gpt-4o-mini`),
+> provider mix, per-call latency, and upstream-vs-billed cost. The BTL key never leaves the server
+> (`app/api/btl/stats`).
 
 > **🆕 What's new in 0.3 — Hybrid, local-first.** Memories now live on your machine (`~/.imprint`) and work fully offline with no account; cloud sync is an optional, per-user toggle (off = nothing leaves your computer). Bidirectional sync (edits, pins, and deletes propagate and stick), optional at-rest encryption, optional on-device semantic search, and new `update_memory` / `sync_status` tools. See the [changelog](CHANGELOG.md).
 

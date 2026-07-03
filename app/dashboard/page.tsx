@@ -2137,6 +2137,13 @@ export default function Dashboard() {
             )}
           </div>
         <div style={{ flex:1 }} />
+        <Link
+          href="/runtime"
+          className="hbtn"
+          title="Live BTL Runtime usage — smart routing, cache hits, cost & latency"
+          style={{ display:"flex", alignItems:"center", gap:6, height:30, padding:"0 11px", borderRadius:8, border:"1px solid rgba(124,58,237,0.35)", background:"rgba(124,58,237,0.12)", color:"#a78bfa", fontSize:12, fontWeight:600, textDecoration:"none", flexShrink:0 }}>
+          ⚡ Runtime
+        </Link>
         {syncEnabled !== null && (
           <button
             className="hbtn"

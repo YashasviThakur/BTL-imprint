@@ -70,6 +70,14 @@ export async function GET() {
     saved: 0,            // BTL-reported customer savings
     latencySum: 0,
     latencyCount: 0,
+    // Cache economics: on an exact-response-cache hit BTL serves without calling
+    // the provider (upstream cost 0), so the benchmark direct cost is money the
+    // provider would have charged but didn't — real, attributable savings.
+    costAvoidedByCache: 0,
+    hitLatencySum: 0,
+    hitLatencyCount: 0,
+    missLatencySum: 0,
+    missLatencyCount: 0,
   };
   const byModel: Record<string, number> = {};       // requested slug (e.g. btl-2)
   const byProvider: Record<string, number> = {};    // where BTL routed it (openai/anthropic/…)
@@ -80,13 +88,20 @@ export async function GET() {
     agg.inputTokens += s.input_tokens || 0;
     agg.outputTokens += s.output_tokens || 0;
     agg.cachedInputTokens += s.cached_input_tokens || 0;
-    if ((s.cache_status || "").toLowerCase() === "hit") agg.cacheHits++;
+    const isHit = (s.cache_status || "").toLowerCase() === "hit";
+    if (isHit) agg.cacheHits++;
     if ((s.dedupe_status || "none").toLowerCase() !== "none") agg.dedupeHits++;
     if ((s.status || "success").toLowerCase() !== "success") agg.errors++;
-    agg.upstreamCost += s.benchmark_direct_cost || s.actual_upstream_cost || 0;
+    const benchCost = s.benchmark_direct_cost || s.actual_upstream_cost || 0;
+    agg.upstreamCost += benchCost;
     agg.charged += s.customer_charge || 0;
     agg.saved += s.customer_saved || 0;
-    if (typeof s.latency_ms === "number") { agg.latencySum += s.latency_ms; agg.latencyCount++; }
+    if (isHit) agg.costAvoidedByCache += benchCost;   // provider call skipped
+    if (typeof s.latency_ms === "number") {
+      agg.latencySum += s.latency_ms; agg.latencyCount++;
+      if (isHit) { agg.hitLatencySum += s.latency_ms; agg.hitLatencyCount++; }
+      else { agg.missLatencySum += s.latency_ms; agg.missLatencyCount++; }
+    }
 
     const slug = s.requested_model || r.model || "unknown";
     byModel[slug] = (byModel[slug] || 0) + 1;
@@ -120,6 +135,11 @@ export async function GET() {
   // Tokens BTL served from cache instead of re-sending to a provider.
   const tokensAvoidedByCache = agg.cachedInputTokens;
   const avgLatencyMs = agg.latencyCount ? Math.round(agg.latencySum / agg.latencyCount) : 0;
+  const avgHitLatencyMs = agg.hitLatencyCount ? Math.round(agg.hitLatencySum / agg.hitLatencyCount) : 0;
+  const avgMissLatencyMs = agg.missLatencyCount ? Math.round(agg.missLatencySum / agg.missLatencyCount) : 0;
+  // How much faster a cache hit is served vs a live provider call (real round-trips).
+  const latencyReductionPct = avgMissLatencyMs && avgHitLatencyMs
+    ? Math.max(0, 1 - avgHitLatencyMs / avgMissLatencyMs) : 0;
 
   return NextResponse.json({
     configured: true,
@@ -138,7 +158,11 @@ export async function GET() {
       upstreamCost: agg.upstreamCost,
       charged: agg.charged,
       saved: agg.saved,
+      costAvoidedByCache: agg.costAvoidedByCache,
       avgLatencyMs,
+      avgHitLatencyMs,
+      avgMissLatencyMs,
+      latencyReductionPct,
     },
     byModel: Object.entries(byModel).sort((a, b) => b[1] - a[1]),
     byProvider: Object.entries(byProvider).sort((a, b) => b[1] - a[1]),

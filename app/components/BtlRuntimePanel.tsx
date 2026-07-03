@@ -24,7 +24,11 @@ type Stats = {
     upstreamCost: number;
     charged: number;
     saved: number;
+    costAvoidedByCache: number;
     avgLatencyMs: number;
+    avgHitLatencyMs: number;
+    avgMissLatencyMs: number;
+    latencyReductionPct: number;
   };
   byModel?: [string, number][];
   byProvider?: [string, number][];
@@ -147,15 +151,15 @@ export default function BtlRuntimePanel() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 12 }}>
             <StatCard label="Requests routed" value={fmtInt(t.requests)} accent="#4eecd8" sub="through BTL gateway" />
             <StatCard label="Tokens processed" value={fmtInt(t.totalTokens)} accent="#a78bfa" sub={`${fmtInt(t.inputTokens)} in · ${fmtInt(t.outputTokens)} out`} />
-            <StatCard label="Cache hit rate" value={fmtPct(t.cacheHitRate)} accent="#10a37f" sub={`${fmtInt(t.cacheHits)} hits · ${fmtInt(t.tokensAvoidedByCache)} tok cached`} />
-            <StatCard label="Avg latency" value={`${fmtInt(t.avgLatencyMs)}ms`} accent="#cf8f6d" sub="gateway round-trip" />
+            <StatCard label="Cache hit rate" value={fmtPct(t.cacheHitRate)} accent="#10a37f" sub={`${fmtInt(t.cacheHits)} of ${fmtInt(t.requests)} served from cache`} />
+            <StatCard label="Latency saved by cache" value={t.latencyReductionPct ? fmtPct(t.latencyReductionPct) : "—"} accent="#cf8f6d" sub={t.avgHitLatencyMs ? `${fmtInt(t.avgHitLatencyMs)}ms cached vs ${fmtInt(t.avgMissLatencyMs)}ms live` : `avg ${fmtInt(t.avgLatencyMs)}ms round-trip`} />
           </div>
 
           {/* Cost / savings */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 20 }}>
             <StatCard label="Upstream cost" value={fmtUSD(t.upstreamCost)} accent="rgba(255,255,255,0.85)" sub="direct provider price" />
             <StatCard label="Billed by BTL" value={fmtUSD(t.charged)} accent="rgba(255,255,255,0.85)" sub="metered on the gateway" />
-            <StatCard label="Saved by routing" value={fmtUSD(t.saved)} accent="#4ade80" sub={`${fmtInt(t.dedupeHits)} deduped requests`} />
+            <StatCard label="Provider cost avoided" value={fmtUSD(t.costAvoidedByCache)} accent="#4ade80" sub={`${fmtInt(t.cacheHits)} cache hits · ${fmtInt(t.dedupeHits)} deduped`} />
           </div>
 
           {/* Routing + providers */}

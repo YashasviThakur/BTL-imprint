@@ -6,6 +6,12 @@ Imprint gives AI coding assistants a persistent memory that survives across ever
 
 🔗 **Live:** [imprint-ebon.vercel.app](https://imprint-ebon.vercel.app)
 
+> **⚡ Powered by BTL Runtime.** Every AI feature in Imprint — memory extraction, contradiction
+> detection, reranking, and "Ask your memory" — routes through the [BTL Runtime](https://runtime.badtheorylabs.com)
+> gateway (Bad Theory Labs' OpenAI-compatible, cost-optimizing router) as the primary provider, with
+> Groq → Cerebras → Gemini kept only as resilience fallback. Set `BTL_API_KEY` and it flows through the
+> runtime on every call. See [`.env.example`](.env.example).
+
 > **🆕 What's new in 0.3 — Hybrid, local-first.** Memories now live on your machine (`~/.imprint`) and work fully offline with no account; cloud sync is an optional, per-user toggle (off = nothing leaves your computer). Bidirectional sync (edits, pins, and deletes propagate and stick), optional at-rest encryption, optional on-device semantic search, and new `update_memory` / `sync_status` tools. See the [changelog](CHANGELOG.md).
 
 ---
@@ -258,7 +264,7 @@ flowchart TB
 | Cloud database | AWS DynamoDB (single-table) — optional mirror, per-user toggle |
 | Frontend + Dashboard | Next.js 16 (App Router), Vercel |
 | Auth | NextAuth (Auth.js) — Google OAuth |
-| Memory extraction | Groq API (llama-3.3-70b) + regex fallback |
+| Memory extraction | **BTL Runtime** (OpenAI-compatible gateway) → Groq / Cerebras / Gemini fallback → regex |
 | Embeddings | Jina AI (1024-dim, cloud) · optional on-device all-MiniLM-L6-v2 (local) |
 | MCP Server | Node.js, @modelcontextprotocol/sdk |
 

@@ -141,12 +141,21 @@ export async function extractMemories(
   messages: { role: string; content: string }[],
   groqApiKey?: string
 ): Promise<ExtractedMemory[]> {
-  if (groqApiKey && groqApiKey !== "gsk_YOUR_GROQ_KEY_HERE") {
+  // Run LLM extraction whenever ANY provider is reachable — BTL Runtime (primary)
+  // or a Groq key (BYOK / server). The actual call is routed by llmComplete, which
+  // prefers BTL; the key here is just a gate so a BTL-only deploy still uses the LLM.
+  const hasLLM =
+    !!(process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY) ||
+    (!!groqApiKey && groqApiKey !== "gsk_YOUR_GROQ_KEY_HERE") ||
+    !!process.env.GROQ_API_KEY ||
+    !!process.env.CEREBRAS_API_KEY ||
+    !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+  if (hasLLM) {
     try {
-      const results = await extractWithGroq(messages, groqApiKey);
+      const results = await extractWithGroq(messages, groqApiKey || "");
       if (results.length > 0) return results;
     } catch (err) {
-      console.warn("[Imprint] Groq extraction failed, falling back to regex:", err);
+      console.warn("[Imprint] LLM extraction failed, falling back to regex:", err);
     }
   }
   return extractWithRegex(messages);

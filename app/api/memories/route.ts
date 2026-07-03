@@ -114,17 +114,24 @@ export async function GET(req: NextRequest) {
         return { m, score };
       });
 
-      // AI fallback: ask Groq to identify relevant memories that scored 0
+      // AI fallback: ask the LLM (BTL Runtime, else Groq) to identify relevant
+      // memories that scored 0.
       const zeroItems = withScores.filter(x => x.score === 0);
-      if (zeroItems.length > 0 && process.env.GROQ_API_KEY) {
+      const aiBtlKey = process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY;
+      const aiProvider = aiBtlKey
+        ? { url: `${process.env.BTL_BASE_URL || "https://api.badtheorylabs.com/v1"}/chat/completions`, key: aiBtlKey, model: process.env.BTL_MODEL || "btl-2" }
+        : process.env.GROQ_API_KEY
+        ? { url: "https://api.groq.com/openai/v1/chat/completions", key: process.env.GROQ_API_KEY, model: "llama-3.1-8b-instant" }
+        : null;
+      if (zeroItems.length > 0 && aiProvider) {
         try {
           const candidates = zeroItems.slice(0, 60)
             .map((x, i) => `${i}: ${x.m.content}`).join("\n");
-          const aiRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          const aiRes = await fetch(aiProvider.url, {
             method: "POST",
-            headers: { "Authorization": `Bearer ${process.env.GROQ_API_KEY}`, "Content-Type": "application/json" },
+            headers: { "Authorization": `Bearer ${aiProvider.key}`, "Content-Type": "application/json" },
             body: JSON.stringify({
-              model: "llama-3.1-8b-instant",
+              model: aiProvider.model,
               messages: [{ role: "user", content: `Query: "${semantic}"\n\nWhich of these memory entries are relevant to the query? Reply with ONLY comma-separated indices (e.g. "0,3,7") or the word "none":\n${candidates}` }],
               max_tokens: 60,
               temperature: 0,
@@ -207,12 +214,19 @@ export async function POST(req: NextRequest) {
       // Real-time contradiction detection — semantically ranks the whole pool and
       // LLM-checks the most similar facts (runs on every save path).
       const memTopic = sanitizeTopic(content, topic || "general");
-      const groqKey = groqApiKey || process.env.GROQ_API_KEY;
-      const contradictions = groqKey
+      // detectSemanticContradictions routes through llmComplete (BTL Runtime
+      // first, then Groq/Cerebras/Gemini), so fire it whenever any provider is set.
+      const contradictionKey = groqApiKey || process.env.GROQ_API_KEY || "";
+      const hasLLM =
+        !!(process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY) ||
+        !!contradictionKey ||
+        !!process.env.CEREBRAS_API_KEY ||
+        !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+      const contradictions = hasLLM
         ? await detectSemanticContradictions(
             [{ content, topic: memTopic, embedding, clientId: "new" }],
             existing,
-            groqKey
+            contradictionKey
           )
         : [];
       const contradictIds = contradictions.map(c => c.existingMemoryId);

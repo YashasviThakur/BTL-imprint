@@ -23,6 +23,40 @@ const USER_ID  = process.env.IMPRINT_USER_ID || CFG.userId || null;
 const HYBRID   = !!USER_ID && CFG.syncEnabled;
 const GROQ_KEY = process.env.GROQ_API_KEY;
 
+// BTL Runtime — Bad Theory Labs' OpenAI-compatible gateway. Primary provider for
+// the Stop hook's extraction + session-summary calls; Groq is the fallback.
+const BTL_KEY      = process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY;
+const BTL_BASE_URL = process.env.BTL_BASE_URL || "https://api.badtheorylabs.com/v1";
+const BTL_MODEL    = process.env.BTL_MODEL || "btl-2";
+const GROQ_MODEL   = "llama-3.3-70b-versatile";
+
+// One OpenAI-compatible chat call, BTL first then Groq. Returns the raw assistant
+// string, or null if no provider is configured / both fail.
+async function chatComplete(messages, { temperature = 0.1, maxTokens = 800 } = {}) {
+  const providers = [];
+  if (BTL_KEY) providers.push({ name: "BTL Runtime", url: `${BTL_BASE_URL}/chat/completions`, key: BTL_KEY, model: BTL_MODEL });
+  if (GROQ_KEY && GROQ_KEY !== "gsk_YOUR_GROQ_KEY_HERE") {
+    providers.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", key: GROQ_KEY, model: GROQ_MODEL });
+  }
+  for (const p of providers) {
+    try {
+      const res = await fetch(p.url, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${p.key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: p.model, messages, temperature, max_tokens: maxTokens }),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const text = data.choices?.[0]?.message?.content?.trim();
+      if (text) {
+        if (process.env.IMPRINT_DEBUG) process.stderr.write(`[Imprint] LLM via ${p.name} (${p.model})\n`);
+        return text;
+      }
+    } catch { /* try next provider */ }
+  }
+  return null;
+}
+
 const LAST_ACTIVITY_FILE = join(tmpdir(), `imprint-last-activity-${USER_ID}.json`);
 const AFK_THRESHOLD_MS   = 30 * 60 * 1000; // 30 minutes
 
@@ -114,29 +148,14 @@ Rules:
 - Use exactly one of these topics: work | personal | preferences | projects | health | relationships | general`;
 
 async function extractWithGroq(text) {
-  if (!GROQ_KEY || GROQ_KEY === "gsk_YOUR_GROQ_KEY_HERE") return null;
-
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${GROQ_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      messages: [
-        { role: "system", content: GROQ_SYSTEM },
-        { role: "user", content: `Extract memories:\n\n${text.slice(0, 5000)}` },
-      ],
-      temperature: 0.1,
-      max_tokens: 800,
-    }),
-  });
-
-  if (!response.ok) return null;
-
-  const data = await response.json();
-  const raw = data.choices?.[0]?.message?.content || "";
+  const raw = await chatComplete(
+    [
+      { role: "system", content: GROQ_SYSTEM },
+      { role: "user", content: `Extract memories:\n\n${text.slice(0, 5000)}` },
+    ],
+    { temperature: 0.1, maxTokens: 800 }
+  );
+  if (!raw) return null;
 
   // Parse JSON from response (model might wrap it in markdown)
   const jsonMatch = raw.match(/\[[\s\S]*\]/);
@@ -284,25 +303,13 @@ function writeLastActivity(text) {
 }
 
 async function generateSessionSummary(text) {
-  if (!GROQ_KEY || GROQ_KEY === "gsk_YOUR_GROQ_KEY_HERE") return null;
-
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Authorization": `Bearer ${GROQ_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      messages: [
-        { role: "system", content: "Summarize this Claude session in 1-2 sentences. Focus on what was accomplished and what is next. Be concise." },
-        { role: "user", content: text.slice(-3000) },
-      ],
-      temperature: 0.2,
-      max_tokens: 150,
-    }),
-  });
-
-  if (!response.ok) return null;
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content?.trim() || null;
+  return chatComplete(
+    [
+      { role: "system", content: "Summarize this Claude session in 1-2 sentences. Focus on what was accomplished and what is next. Be concise." },
+      { role: "user", content: text.slice(-3000) },
+    ],
+    { temperature: 0.2, maxTokens: 150 }
+  );
 }
 
 // ── Main ──────────────────────────────────────────────────

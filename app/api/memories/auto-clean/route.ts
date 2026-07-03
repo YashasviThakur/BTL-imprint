@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     const duplicatesRemoved = toDelete.size;
 
     // ── 2) Conflicts: auto-resolve only a clear "supersede" (newer updated value) ──
-    const haveLLM = !!(process.env.GROQ_API_KEY || process.env.CEREBRAS_API_KEY || process.env.GEMINI_API_KEY);
+    const haveLLM = !!(process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY || process.env.GROQ_API_KEY || process.env.CEREBRAS_API_KEY || process.env.GEMINI_API_KEY);
     const seen = new Set<string>();
     const pairs: [Memory, Memory][] = [];
     for (const m of all) {

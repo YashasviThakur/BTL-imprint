@@ -14,8 +14,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "userId and instruction required" }, { status: 400 });
   }
 
+  // Primary: BTL Runtime (OpenAI-compatible). Fallback: BYOK / server Groq key.
+  const btlKey = process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY;
   const groqKey = groqApiKey || process.env.GROQ_API_KEY;
-  if (!groqKey) return NextResponse.json({ error: "Groq API key required" }, { status: 400 });
+  const llmProvider = btlKey
+    ? { url: `${process.env.BTL_BASE_URL || "https://api.badtheorylabs.com/v1"}/chat/completions`, key: btlKey, model: process.env.BTL_MODEL || "btl-2" }
+    : groqKey
+    ? { url: "https://api.groq.com/openai/v1/chat/completions", key: groqKey, model: "llama-3.3-70b-versatile" }
+    : null;
+  if (!llmProvider) return NextResponse.json({ error: "No LLM provider configured (set BTL_API_KEY or GROQ_API_KEY)" }, { status: 400 });
 
   try {
     const all = await getMemories(userId, undefined, 100);
@@ -42,11 +49,11 @@ export async function POST(req: NextRequest) {
       .map((m, i) => `${i + 1}. [${m.memoryId}] ${m.content}`)
       .join("\n");
 
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const res = await fetch(llmProvider.url, {
       method: "POST",
-      headers: { Authorization: `Bearer ${groqKey}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${llmProvider.key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: llmProvider.model,
         messages: [
           {
             role: "system",

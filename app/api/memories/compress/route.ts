@@ -12,9 +12,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "userId and topic required" }, { status: 400 });
   }
 
-  const key = groqApiKey || process.env.GROQ_API_KEY;
-  if (!key) {
-    return NextResponse.json({ error: "Groq API key required" }, { status: 400 });
+  // compressMemories prefers the BTL Runtime gateway, falling back to this Groq key.
+  const key = groqApiKey || process.env.GROQ_API_KEY || "";
+  const hasBtl = !!(process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY);
+  if (!key && !hasBtl) {
+    return NextResponse.json({ error: "No LLM provider configured (set BTL_API_KEY or GROQ_API_KEY)" }, { status: 400 });
   }
 
   try {

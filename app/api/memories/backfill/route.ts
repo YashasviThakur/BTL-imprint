@@ -44,8 +44,14 @@ export async function POST(req: NextRequest) {
   // Expensive endpoint: only the signed-in owner or a caller with ADMIN_KEY.
   const denied = await requireOwnerOrAdminKey(userId, key);
   if (denied) return denied;
-  const groqKey = process.env.GROQ_API_KEY;
-  if (!groqKey) return NextResponse.json({ error: "GROQ_API_KEY not set" }, { status: 500 });
+  // Contradiction checks route through llmComplete (BTL Runtime first, then
+  // Groq/Cerebras/Gemini) — require at least one provider to be configured.
+  const hasLLM =
+    !!(process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY) ||
+    !!process.env.GROQ_API_KEY ||
+    !!process.env.CEREBRAS_API_KEY ||
+    !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+  if (!hasLLM) return NextResponse.json({ error: "No LLM provider set (BTL_API_KEY or GROQ_API_KEY)" }, { status: 500 });
 
   // Fetch the whole store once (newest-first, stable). getMemories paginates up
   // to ~1500 rows; backfill covers the most recent 1500 if the store is larger.
@@ -67,7 +73,7 @@ export async function POST(req: NextRequest) {
       .sort((a, b) => b.sim - a.sim)
       .slice(0, K);
     const results = await mapLimit(cands, CONCURRENCY, async ({ e, sim }) => {
-      const c = await checkContradiction(m.content, e.content, groqKey, BACKFILL_MODEL);
+      const c = await checkContradiction(m.content, e.content, undefined, BACKFILL_MODEL);
       return c.contradicts && c.confidence >= CONF ? { e, sim, reason: c.reason } : null;
     });
     for (const r of results) {

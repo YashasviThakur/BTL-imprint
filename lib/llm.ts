@@ -1,15 +1,22 @@
 // Unified LLM chat-completion with automatic provider fallback.
 //
-// Tries Groq first (fastest, but tight free-tier limits), then Cerebras, then
-// Google Gemini (AI Studio free tier). A 429 / 5xx / error on one provider
-// transparently falls through to the next, so the AI features stop dying when
-// Groq is rate-limited. Each provider is skipped if its API key isn't set, so
-// the chain works with whatever keys are configured.
+// Primary provider is the BTL Runtime — Bad Theory Labs' OpenAI-compatible
+// multi-provider gateway (https://api.badtheorylabs.com/v1). It smart-routes to
+// the cheapest capable model, caches repeated requests, and reports per-call
+// savings, so every Imprint AI feature (extraction, contradiction detection,
+// reranking, memory search) runs through a single cost-optimized endpoint.
 //
-// Set in Vercel env to enable the fallbacks:
-//   GROQ_API_KEY       (already set)
-//   CEREBRAS_API_KEY   (free: cloud.cerebras.ai)
-//   GEMINI_API_KEY     (free: aistudio.google.com/apikey)  — GOOGLE_API_KEY also accepted
+// If the BTL key is absent or the gateway errors, the chain falls through to
+// Groq → Cerebras → Google Gemini, so the AI features never die on a single
+// provider's rate limit. Each provider is skipped if its API key isn't set.
+//
+// Set in Vercel env:
+//   BTL_API_KEY        (primary — runtime.badtheorylabs.com → API keys)
+//   BTL_BASE_URL       (optional, default https://api.badtheorylabs.com/v1)
+//   BTL_MODEL          (optional, default btl-2 — BTL's smart router)
+//   GROQ_API_KEY       (fallback)
+//   CEREBRAS_API_KEY   (fallback — free: cloud.cerebras.ai)
+//   GEMINI_API_KEY     (fallback — free: aistudio.google.com/apikey)  — GOOGLE_API_KEY also accepted
 //
 // Returns the assistant text, or null if every available provider failed.
 
@@ -18,7 +25,11 @@ export type LLMOpts = { temperature?: number; maxTokens?: number; json?: boolean
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Fast models per provider (cheap, high-rate-limit — fine for the tasks here).
+// BTL Runtime — OpenAI-compatible gateway (Bad Theory Labs).
+const BTL_BASE_URL = process.env.BTL_BASE_URL || "https://api.badtheorylabs.com/v1";
+const BTL_MODEL = process.env.BTL_MODEL || "btl-2";
+
+// Fast models per fallback provider (cheap, high-rate-limit — fine for the tasks here).
 const GROQ_MODEL = "llama-3.1-8b-instant";
 const CEREBRAS_MODEL = "gpt-oss-120b";    // verified available on this Cerebras account (llama/qwen ids 404'd)
 const GEMINI_MODEL = "gemini-2.5-flash";  // 2.0-flash quota-exhausted; 2.5-flash has a separate quota
@@ -88,10 +99,16 @@ async function gemini(key: string, model: string, messages: LLMMessage[], opts: 
 }
 
 export async function llmComplete(messages: LLMMessage[], opts: LLMOpts = {}): Promise<string | null> {
+  const btlKey = process.env.BTL_API_KEY || process.env.BTL_RUNTIME_KEY;
   const groqKey = process.env.GROQ_API_KEY;
   const cerebrasKey = process.env.CEREBRAS_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
+  // Primary: BTL Runtime gateway (OpenAI-compatible).
+  if (btlKey) {
+    const r = await openaiCompatible(`${BTL_BASE_URL}/chat/completions`, btlKey, BTL_MODEL, messages, opts);
+    if (r) return r;
+  }
   if (groqKey) {
     const r = await openaiCompatible("https://api.groq.com/openai/v1/chat/completions", groqKey, GROQ_MODEL, messages, opts);
     if (r) return r;
